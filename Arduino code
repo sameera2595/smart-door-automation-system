@@ -1,0 +1,199 @@
+/*
+  Smart Door Automation System
+  Board: Arduino UNO
+  Libraries:
+    - Keypad
+    - LiquidCrystal_I2C
+    - Servo (included with Arduino AVR core)
+
+  Operation:
+    - Person detected within 50 cm -> ask for password
+    - Enter 2356 and press # -> unlock servo and switch light output ON
+    - Press * to clear the entered digits
+
+  IMPORTANT: Confirm the pin assignments, keypad layout and LCD I2C address
+  match your actual hardware before uploading.
+*/
+
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+#include <Keypad.h>
+#include <Servo.h>
+#include <string.h>
+
+// Change 0x27 to 0x3F if that is the address of your LCD module.
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+Servo doorServo;
+
+// Ultrasonic sensor pins
+const byte TRIG_PIN = A0;
+const byte ECHO_PIN = A1;
+
+// Servo and indoor-light output pins
+const byte SERVO_PIN = 10;
+const byte LIGHT_PIN = 11;
+
+// Set these according to your relay module. Some relay boards are active LOW.
+const byte LIGHT_ON_LEVEL = HIGH;
+const byte LIGHT_OFF_LEVEL = LOW;
+
+// Keypad configuration: 4 rows and 4 columns
+const byte ROWS = 4;
+const byte COLS = 4;
+char keyMap[ROWS][COLS] = {
+  {'1', '2', '3', 'A'},
+  {'4', '5', '6', 'B'},
+  {'7', '8', '9', 'C'},
+  {'*', '0', '#', 'D'}
+};
+
+byte rowPins[ROWS] = {2, 3, 4, 5};
+byte colPins[COLS] = {6, 7, 8, 9};
+Keypad keypad = Keypad(makeKeymap(keyMap), rowPins, colPins, ROWS, COLS);
+
+const char correctPassword[] = "2356";
+const byte PASSWORD_LENGTH = 4;
+const float DETECTION_DISTANCE_CM = 50.0;
+const unsigned long DOOR_OPEN_TIME_MS = 5000;
+
+char enteredPassword[PASSWORD_LENGTH + 1] = {0};
+byte enteredLength = 0;
+bool promptIsDisplayed = false;
+
+float readDistanceCm() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  unsigned long duration = pulseIn(ECHO_PIN, HIGH, 30000UL);
+  if (duration == 0) {
+    return -1.0;  // No echo received within the timeout.
+  }
+
+  return (duration * 0.0343) / 2.0;
+}
+
+void clearEnteredPassword() {
+  enteredLength = 0;
+  enteredPassword[0] = '\0';
+}
+
+void showPasswordPrompt() {
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print(F("Enter Password:"));
+  lcd.setCursor(0, 1);
+  lcd.print(F("Code: "));
+  promptIsDisplayed = true;
+}
+
+void refreshPasswordDisplay() {
+  lcd.setCursor(6, 1);
+  for (byte i = 0; i < PASSWORD_LENGTH; i++) {
+    if (i < enteredLength) {
+      lcd.print('*');
+    } else {
+      lcd.print(' ');
+    }
+  }
+}
+
+void grantAccess() {
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print(F("Access Granted"));
+  lcd.setCursor(0, 1);
+  lcd.print(F("Door Opening"));
+
+  doorServo.write(90);  // Adjust angle to suit your door mechanism.
+  digitalWrite(LIGHT_PIN, LIGHT_ON_LEVEL);
+  delay(DOOR_OPEN_TIME_MS);
+
+  doorServo.write(0);   // Return to the locked position.
+  digitalWrite(LIGHT_PIN, LIGHT_OFF_LEVEL);
+
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print(F("Door Locked"));
+  delay(1200);
+
+  clearEnteredPassword();
+  promptIsDisplayed = false;
+}
+
+void denyAccess() {
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print(F("Access Denied"));
+  lcd.setCursor(0, 1);
+  lcd.print(F("Try Again"));
+  delay(1500);
+  clearEnteredPassword();
+  promptIsDisplayed = false;
+}
+
+void setup() {
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  pinMode(LIGHT_PIN, OUTPUT);
+  digitalWrite(LIGHT_PIN, LIGHT_OFF_LEVEL);
+
+  doorServo.attach(SERVO_PIN);
+  doorServo.write(0);  // Initial locked position.
+
+  lcd.init();
+  lcd.backlight();
+  lcd.setCursor(0, 0);
+  lcd.print(F("Smart Door Sys"));
+  lcd.setCursor(0, 1);
+  lcd.print(F("Initializing..."));
+  delay(1500);
+  lcd.clear();
+  lcd.print(F("Approach Door"));
+}
+
+void loop() {
+  float distanceCm = readDistanceCm();
+  bool personDetected = (distanceCm > 0.0 && distanceCm <= DETECTION_DISTANCE_CM);
+
+  if (!personDetected) {
+    if (promptIsDisplayed) {
+      lcd.clear();
+      lcd.setCursor(0, 0);
+      lcd.print(F("Approach Door"));
+      promptIsDisplayed = false;
+    }
+    clearEnteredPassword();
+    delay(100);
+    return;
+  }
+
+  if (!promptIsDisplayed) {
+    clearEnteredPassword();
+    showPasswordPrompt();
+  }
+
+  char key = keypad.getKey();
+  if (key) {
+    if (key == '*') {
+      clearEnteredPassword();
+      refreshPasswordDisplay();
+    } else if (key == '#') {
+      enteredPassword[enteredLength] = '\0';
+      if (strcmp(enteredPassword, correctPassword) == 0) {
+        grantAccess();
+      } else {
+        denyAccess();
+      }
+    } else if (key >= '0' && key <= '9' && enteredLength < PASSWORD_LENGTH) {
+      enteredPassword[enteredLength] = key;
+      enteredLength++;
+      enteredPassword[enteredLength] = '\0';
+      refreshPasswordDisplay();
+    }
+  }
+
+  delay(50);
+}
