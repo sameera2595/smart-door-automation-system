@@ -4,17 +4,6 @@ A simple password-based **smart door automation system** developed using **Ardui
 
 ---
 
-## 📸 Project Preview
-
-Add your actual circuit diagram and project photographs to the `images` folder, then update the filenames below if required.
-
-![Circuit Diagram](images/circuit-diagram.png)
-
-![Project Model](images/prototype.jpg)
-
-![Working Model](images/working.jpg)
-
----
 
 ## 🔧 Components Used
 
@@ -78,11 +67,6 @@ Connect all module grounds to Arduino GND. Power the servo using a suitable regu
 
 ---
 
-## 📂 Code File
-
-- [Smart Door Automation Arduino Code](code/smart_door.ino)
-
----
 
 ## 🧠 Learning Outcomes
 
